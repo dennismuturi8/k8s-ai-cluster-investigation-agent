@@ -1,0 +1,50 @@
+# Scenario 2 — ImagePullBackOff (Invalid Image Tag)
+#
+# This Deployment uses a container image tag that does not exist in the registry.
+# Kubernetes cannot pull the image, so the pod enters ImagePullBackOff.
+#
+# Expected AI diagnosis:
+#   Root Cause:  Container image tag does not exist / cannot be pulled
+#   Fix:         Update the deployment to use a valid image tag
+#
+# Apply:   kubectl apply -f 02-image-pull-backoff.yaml
+# Cleanup: kubectl delete -f 02-image-pull-backoff.yaml
+#
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-tests
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-pull-demo
+  namespace: k8s-tests
+  labels:
+    scenario: image-pull-backoff
+    app: image-pull-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: image-pull-demo
+  template:
+    metadata:
+      labels:
+        app: image-pull-demo
+        scenario: image-pull-backoff
+    spec:
+      containers:
+        - name: app
+          # Intentionally invalid tag — this image does not exist
+          image: nginx:nonexistent-tag-99999-does-not-exist
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "50m"
+              memory: "32Mi"

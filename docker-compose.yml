@@ -1,0 +1,38 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-k8s-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend:/app
+      - ~/.kube:/root/.kube:ro
+    environment:
+      - KUBECONFIG=/root/.kube/config
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # This bakes the URL into the Next.js bundle at build time.
+        # NEXT_PUBLIC_* vars are ignored at runtime — they must be set here.
+        NEXT_PUBLIC_API_BASE_URL: http://192.168.0.111:8000
+    container_name: ai-k8s-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

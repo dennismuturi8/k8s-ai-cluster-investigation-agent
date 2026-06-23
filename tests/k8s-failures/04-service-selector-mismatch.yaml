@@ -1,0 +1,68 @@
+# Scenario 4 — Service Selector Mismatch
+#
+# The Deployment has pods labelled `app: backend`.
+# The Service has a selector `app: frontend`.
+# They do not match, so the Service has no endpoints → traffic goes nowhere.
+#
+# Expected AI diagnosis:
+#   Root Cause:  Service selector does not match pod labels (no endpoints)
+#   Fix:         Update the Service selector to match the pod labels, or vice-versa
+#
+# Apply:   kubectl apply -f 04-service-selector-mismatch.yaml
+# Cleanup: kubectl delete -f 04-service-selector-mismatch.yaml
+#
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-tests
+---
+# Deployment — pods are labelled app: backend
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selector-mismatch-demo
+  namespace: k8s-tests
+  labels:
+    scenario: selector-mismatch
+    app: backend               # <-- correct label on the Deployment itself
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend            # <-- pod label
+        scenario: selector-mismatch
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.25-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "50m"
+              memory: "32Mi"
+---
+# Service — selector targets app: frontend, which does NOT match the pods
+apiVersion: v1
+kind: Service
+metadata:
+  name: selector-mismatch-svc
+  namespace: k8s-tests
+  labels:
+    scenario: selector-mismatch
+spec:
+  selector:
+    app: frontend               # <-- WRONG: pods have app: backend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+  type: ClusterIP

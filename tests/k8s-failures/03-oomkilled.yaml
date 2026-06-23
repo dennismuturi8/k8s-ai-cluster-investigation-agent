@@ -1,0 +1,59 @@
+# Scenario 3 — OOMKilled (Container Exceeds Memory Limit)
+#
+# This Deployment sets an extremely low memory limit (6Mi).
+# The container immediately allocates more memory than the limit,
+# causing the Linux OOM killer to terminate the process.
+# Kubernetes shows the pod as OOMKilled and restarts it in a loop.
+#
+# Expected AI diagnosis:
+#   Root Cause:  Container terminated because it exceeded its memory limit (OOMKilled)
+#   Fix:         Increase the memory requests/limits in the Deployment spec
+#
+# Apply:   kubectl apply -f 03-oomkilled.yaml
+# Cleanup: kubectl delete -f 03-oomkilled.yaml
+#
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-tests
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oom-killed-demo
+  namespace: k8s-tests
+  labels:
+    scenario: oom-killed
+    app: oom-killed-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oom-killed-demo
+  template:
+    metadata:
+      labels:
+        app: oom-killed-demo
+        scenario: oom-killed
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          # Allocate a large block of memory immediately to trigger OOM
+          command:
+            - sh
+            - -c
+            - |
+              echo "Allocating memory to trigger OOMKilled..."
+              # Allocate ~64MB in a shell loop — exceeds the 6Mi limit
+              dd if=/dev/zero of=/dev/null bs=1M count=64 &
+              tail /dev/zero
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "4Mi"
+            limits:
+              cpu: "50m"
+              # Intentionally tiny — container will exceed this immediately
+              memory: "6Mi"
