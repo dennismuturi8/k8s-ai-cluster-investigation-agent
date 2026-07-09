@@ -10,9 +10,17 @@ services:
       - ./backend/.env
     volumes:
       - ./backend:/app
-      - ~/.kube:/root/.kube:ro
+      # Bind-mounts whichever kubeconfig file KUBECONFIG_PATH (in backend/.env)
+      # points at. Change that one value to point the whole stack at a
+      # different cluster — no other files need to change. docker-entrypoint.sh
+      # additionally rewrites kind clusters' 127.0.0.1 server address (see
+      # that script for why) using the `kind` network joined below.
+      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/root/.kube/config:ro
     environment:
       - KUBECONFIG=/root/.kube/config
+    networks:
+      - default
+      - kind
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -26,13 +34,22 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        # This bakes the URL into the Next.js bundle at build time.
+        # This bakes these into the Next.js bundle at build time.
         # NEXT_PUBLIC_* vars are ignored at runtime — they must be set here.
         NEXT_PUBLIC_API_BASE_URL: http://192.168.0.111:8000
+        NEXT_PUBLIC_INSFORGE_URL: ${NEXT_PUBLIC_INSFORGE_URL}
+        NEXT_PUBLIC_INSFORGE_ANON_KEY: ${NEXT_PUBLIC_INSFORGE_ANON_KEY}
     container_name: ai-k8s-frontend
     ports:
       - "3000:3000"
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - default
     restart: unless-stopped
+
+networks:
+  default:
+  kind:
+    external: true

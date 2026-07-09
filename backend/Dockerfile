@@ -27,9 +27,12 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application source
 COPY . .
+RUN chmod +x docker-entrypoint.sh
 
 # Expose port
 EXPOSE 8000
+
+ENTRYPOINT ["./docker-entrypoint.sh"]
 
 # Run the application
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

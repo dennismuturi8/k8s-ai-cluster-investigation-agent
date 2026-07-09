@@ -178,12 +178,14 @@ After logging in, click **New Project**. Give it a name like `ai-kubernetes-agen
 
 ### Step 3 — Collect your project credentials
 
-Once the project is ready, open the project dashboard. Navigate to **Settings → API** (or similar — the exact path may differ slightly depending on the InsForge UI version). You are looking for two values:
+Once the project is ready, open the project dashboard. Click the gear/settings icon in the top breadcrumb bar (next to your project name, e.g. `Personal Org / DKM / Main`) to open **Project Settings**, then select the **General** tab on the left. You are looking for two values on that page:
 
-| Value | What it looks like |
-|---|---|
-| **Project URL** | `https://xxxxxxxxxxxx.us-east.insforge.app` |
-| **Anonymous (anon) key** | `anon_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` |
+| Value | What it looks like | Where on the General tab |
+|---|---|---|
+| **Project URL** | `https://xxxxxxxxxxxx.us-east.insforge.app/` | "Project URL" field |
+| **API Key** (used as the anon key) | `ik_xxxxxxxxxxxxxxxxxxxx` | "API Key" field, with a copy icon next to it |
+
+> **Note:** Older versions of the InsForge dashboard exposed this under **Settings → API** and called it the "Anonymous (anon) key" (`anon_...`). In current versions it's just labeled **API Key** and prefixed `ik_` instead of `anon_`, but it's the same credential — use it as the `NEXT_PUBLIC_INSFORGE_ANON_KEY` value below. The dashboard notes this key "has full access control to your project" — it's safe to use here since the frontend only calls it in the browser through the SDK, but avoid exposing it anywhere else unnecessarily.
 
 Copy both of these — you will need them in a moment.
 
@@ -216,7 +218,7 @@ Open `frontend/.env.local` (you will create this file in the next section) and s
 
 ```env
 NEXT_PUBLIC_INSFORGE_URL=https://YOUR_PROJECT_ID.us-east.insforge.app
-NEXT_PUBLIC_INSFORGE_ANON_KEY=anon_YOUR_ANON_KEY_HERE
+NEXT_PUBLIC_INSFORGE_ANON_KEY=ik_YOUR_API_KEY_HERE
 ```
 
 ---
@@ -280,8 +282,11 @@ OPENROUTER_API_KEY=sk-or-v1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 OPENROUTER_MODEL=openai/gpt-4o
 
 # ── Kubernetes ───────────────────────────────────────────────
-# Absolute path to your kubeconfig file on the machine running the backend.
-# Leave blank to use the default (~/.kube/config).
+# Absolute path to the kubeconfig file to investigate. Only consumed by
+# Docker Compose (see Section 9) to decide which file to bind-mount into the
+# backend container — the Python app itself does not read this var; local
+# `uvicorn` runs always use your normal kubectl config resolution instead.
+# Must be an absolute path — `~` is not expanded by Docker Compose.
 KUBECONFIG_PATH=/home/youruser/.kube/config
 ```
 
@@ -293,7 +298,7 @@ KUBECONFIG_PATH=/home/youruser/.kube/config
 | `DEBUG` | No | `true` enables verbose output. Set to `false` in production. |
 | `OPENROUTER_API_KEY` | **Yes** (Phase 3+) | Your OpenRouter API key. Without this, the AI step will not work. |
 | `OPENROUTER_MODEL` | No | Which LLM model to call. Defaults to `openai/gpt-4o`. |
-| `KUBECONFIG_PATH` | No | Override the default kubeconfig location. Useful when running inside Docker. |
+| `KUBECONFIG_PATH` | No (Docker only) | Absolute path to the kubeconfig file Docker should mount. Ignored by local `uvicorn` runs. Switch clusters by changing this one value — see [Section 9, Step 5](#9-running-the-project-with-docker). |
 
 ---
 
@@ -308,11 +313,11 @@ Copy `frontend/.env.example` to `frontend/.env.local` and add the InsForge value
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 
 # ── InsForge ─────────────────────────────────────────────────
-# Your InsForge project URL (from the InsForge dashboard → Settings → API)
+# Your InsForge project URL (from the InsForge dashboard → gear icon → Project Settings → General)
 NEXT_PUBLIC_INSFORGE_URL=https://YOUR_PROJECT_ID.us-east.insforge.app
 
-# Your InsForge anonymous key (same page as above)
-NEXT_PUBLIC_INSFORGE_ANON_KEY=anon_YOUR_ANON_KEY_HERE
+# Your InsForge API key, labeled "API Key" on the General tab (same page as above)
+NEXT_PUBLIC_INSFORGE_ANON_KEY=ik_YOUR_API_KEY_HERE
 ```
 
 **Variable breakdown:**
@@ -321,7 +326,7 @@ NEXT_PUBLIC_INSFORGE_ANON_KEY=anon_YOUR_ANON_KEY_HERE
 |---|---|---|
 | `NEXT_PUBLIC_API_BASE_URL` | **Yes** | The URL of the FastAPI backend, as seen from the user's browser. |
 | `NEXT_PUBLIC_INSFORGE_URL` | **Yes** | Your InsForge project URL. Used for auth and realtime. |
-| `NEXT_PUBLIC_INSFORGE_ANON_KEY` | **Yes** | InsForge anonymous key. Safe to expose in the browser (it is scoped to anon access). |
+| `NEXT_PUBLIC_INSFORGE_ANON_KEY` | **Yes** | InsForge API key, found on the dashboard's Project Settings → General tab (labeled "API Key", prefixed `ik_`). Despite the env var name, this is the same credential older InsForge docs called the "anon key". |
 
 > **Important:** Any variable starting with `NEXT_PUBLIC_` is embedded into the JavaScript bundle at build time and therefore visible to end users. Never put secret keys (like `OPENROUTER_API_KEY`) in frontend environment files. Keep secrets in the backend `.env` only.
 
@@ -457,7 +462,7 @@ NEXT_PUBLIC_API_BASE_URL: http://192.168.1.50:8000
 
 ### Step 3 — Add InsForge credentials
 
-The `NEXT_PUBLIC_INSFORGE_*` variables also need to be baked in at build time. Add them to the `frontend` build args section in `docker-compose.yml`:
+The `NEXT_PUBLIC_INSFORGE_*` variables also need to be baked in at build time. `docker-compose.yml` already references them via variable substitution:
 
 ```yaml
   frontend:
@@ -466,9 +471,20 @@ The `NEXT_PUBLIC_INSFORGE_*` variables also need to be baked in at build time. A
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: http://YOUR_LOCAL_IP:8000
-        NEXT_PUBLIC_INSFORGE_URL: https://YOUR_PROJECT_ID.us-east.insforge.app
-        NEXT_PUBLIC_INSFORGE_ANON_KEY: anon_YOUR_ANON_KEY_HERE
+        NEXT_PUBLIC_INSFORGE_URL: ${NEXT_PUBLIC_INSFORGE_URL}
+        NEXT_PUBLIC_INSFORGE_ANON_KEY: ${NEXT_PUBLIC_INSFORGE_ANON_KEY}
 ```
+
+Add the actual values to `backend/.env` (yes, the backend one — it doubles as the source file for Compose's variable substitution):
+
+```env
+NEXT_PUBLIC_INSFORGE_URL=https://YOUR_PROJECT_ID.us-east.insforge.app
+NEXT_PUBLIC_INSFORGE_ANON_KEY=ik_YOUR_API_KEY_HERE
+```
+
+> **Note:** `env_file: ./backend/.env` on the `backend` service only injects vars into that container at runtime — it does not feed Compose's own `${...}` interpolation. That's a separate mechanism, which is why every `docker compose` command in this section must be run with `--env-file backend/.env` (see Step 6).
+>
+> `backend/.env` is committed to this repo in its current state — treat it as containing live secrets, not just placeholders, and be careful about pushing it anywhere public.
 
 ### Step 4 — Make sure Docker is running
 
@@ -482,28 +498,40 @@ If you get an error, start the Docker daemon with `sudo systemctl start docker`.
 
 ### Step 5 — Mount your kubeconfig
 
-The backend needs access to your `~/.kube/config` to talk to your cluster. The `docker-compose.yml` already mounts it:
+The backend needs access to a kubeconfig file to talk to your cluster. `docker-compose.yml` bind-mounts whichever file `KUBECONFIG_PATH` (in `backend/.env`) points at:
 
 ```yaml
 volumes:
-  - ~/.kube:/root/.kube:ro
+  - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/root/.kube/config:ro
 ```
 
-This mounts your local kubeconfig into the container as read-only. Make sure the file exists:
+If `KUBECONFIG_PATH` is unset, it falls back to your default `~/.kube/config`. To point the whole stack at a **different** cluster later, just change `KUBECONFIG_PATH` in `backend/.env` to that cluster's kubeconfig file and recreate the backend container — nothing else needs to change:
 
 ```bash
-ls ~/.kube/config
+docker compose --env-file backend/.env up -d --force-recreate backend
 ```
 
-If it does not exist, set up your cluster first (for a local KinD cluster, run `kind create cluster`).
+Make sure the file you're pointing at exists and is valid:
+
+```bash
+kubectl --kubeconfig "$KUBECONFIG_PATH" get nodes
+```
+
+If it does not exist, set up a cluster first (for a local kind cluster, run `kind create cluster`).
+
+> **Local kind clusters specifically:** kind publishes its API server on `127.0.0.1:<port>`, which is only reachable from your host, not from a sibling container. `backend/docker-entrypoint.sh` detects a `kind-*` context at container startup and rewrites the server address to the control-plane container's internal Docker hostname instead — this requires the `kind` Docker network to already exist, which it will as long as you've run `kind create cluster` at least once. Non-kind contexts (remote clusters, etc.) are left untouched since they're already reachable normally.
+>
+> This means **`docker compose up` will fail to start** ("network kind declared as external, but could not be found") if no kind cluster has ever been created on this machine. Run `kind create cluster` first, or point `KUBECONFIG_PATH` at a non-kind cluster instead.
 
 ### Step 6 — Build and start all services
 
 From the repository root (the folder containing `docker-compose.yml`):
 
 ```bash
-docker compose up --build
+docker compose --env-file backend/.env up --build
 ```
+
+The `--env-file backend/.env` flag is required — without it, Compose won't find `NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY` for the frontend build args and they'll come through empty, breaking auth in the built image (silently — the build won't fail, it'll just produce a broken bundle).
 
 The first run will take a few minutes as Docker downloads base images and installs dependencies. Subsequent runs are much faster.
 
@@ -517,7 +545,7 @@ ai-k8s-frontend  | ▲ Next.js - ready on http://0.0.0.0:3000
 To run in the background (detached mode):
 
 ```bash
-docker compose up --build -d
+docker compose --env-file backend/.env up --build -d
 ```
 
 To stop the services:
@@ -586,13 +614,13 @@ When you click the **Investigate** button, the following sequence runs:
 
 ### Login fails with "Invalid credentials" even for a new account
 
-- Check that your InsForge credentials (`NEXT_PUBLIC_INSFORGE_URL` and `NEXT_PUBLIC_INSFORGE_ANON_KEY`) are correct.
+- Check that your InsForge credentials are correct — grab them from the dashboard's gear icon → Project Settings → General tab (Project URL and API Key fields). For local dev, these live in `frontend/.env.local` (`NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY`). For Docker, they live in `backend/.env` instead (see [Section 9, Step 3](#9-running-the-project-with-docker)).
 - These values are baked into the Next.js bundle at build time. If you change them after already running `npm run build` or `docker compose up --build`, you must rebuild:
   ```bash
   # Local dev: just restart npm run dev (it reloads automatically)
   # Docker:
   docker compose down
-  docker compose up --build
+  docker compose --env-file backend/.env up --build
   ```
 
 ### Email verification OTP never arrives
@@ -608,9 +636,10 @@ When you click the **Investigate** button, the following sequence runs:
 
 ### The backend says "Unable to connect to Kubernetes cluster"
 
-- Make sure `~/.kube/config` exists and points to a reachable cluster.
+- Make sure your kubeconfig exists and points to a reachable cluster.
 - Run `kubectl get nodes` to confirm your local kubectl can connect.
-- In Docker, make sure the volume mount `~/.kube:/root/.kube:ro` is in `docker-compose.yml` and that the file exists at that path.
+- In Docker: confirm `KUBECONFIG_PATH` in `backend/.env` is an absolute path to a valid kubeconfig file (see [Section 9, Step 5](#9-running-the-project-with-docker)).
+- In Docker with a **local kind cluster**: if you get connection-refused errors on `127.0.0.1:<port>` from inside the container, the `kind` Docker network probably doesn't exist yet — run `kind create cluster` at least once, then recreate the backend container.
 - If using a remote cluster, make sure the machine running the backend has network access to the cluster API server.
 
 ### `npm install` fails with permission errors on Linux

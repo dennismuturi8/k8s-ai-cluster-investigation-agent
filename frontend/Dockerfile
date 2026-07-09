@@ -11,10 +11,16 @@ COPY . .
 # Ensure public/ exists (Next.js standalone output requires it)
 RUN mkdir -p public
 
-# Accept the API URL as a build argument — NEXT_PUBLIC_* vars must be
+# Accept these as build arguments — NEXT_PUBLIC_* vars must be
 # present at BUILD time so Next.js can inline them into the JS bundle.
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+
+ARG NEXT_PUBLIC_INSFORGE_URL
+ENV NEXT_PUBLIC_INSFORGE_URL=$NEXT_PUBLIC_INSFORGE_URL
+
+ARG NEXT_PUBLIC_INSFORGE_ANON_KEY
+ENV NEXT_PUBLIC_INSFORGE_ANON_KEY=$NEXT_PUBLIC_INSFORGE_ANON_KEY
 
 # Build Next.js app
 ENV NEXT_TELEMETRY_DISABLED=1
